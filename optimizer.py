@@ -7,12 +7,7 @@ from solar_physics import compute_array_yield, compute_tracking_yield, solar_pos
 
 
 def run_optimization(location: dict, weather_data: dict, gcr: float) -> dict:
-    """
-    Solves:
-    1. Unconstrained optical vs. thermal-derated electrical tilt curves (0°-90°)
-    2. GCR-constrained (self-shading) optimal tilt and 2-season schedule
-    3. 2D Roof Azimuth (-90°..+90°) vs. Tilt (0°..60°) sensitivity matrix
-    """
+
     lat = location["lat"]
     lon = location["lon"]
     base_panel_az_deg = 0.0 if lat >= 0 else 180.0
@@ -28,7 +23,6 @@ def run_optimization(location: dict, weather_data: dict, gcr: float) -> dict:
     temp_arr = np.nan_to_num(np.array(hourly["temperature_2m"], dtype=float), nan=25.0)
     wind_arr = np.nan_to_num(np.array(hourly["wind_speed_10m"], dtype=float), nan=2.0)
 
-    # 1D sweep grids (0° to 90°)
     tilts = np.arange(0, 91, 1)
     tilt_rad = np.radians(tilts)
 
@@ -37,7 +31,6 @@ def run_optimization(location: dict, weather_data: dict, gcr: float) -> dict:
     elec_shaded_monthly = np.zeros((12, len(tilts)))
     tracking_elec_kwh = 0.0
 
-    # 2D sensitivity grid: Azimuth offsets (-90° to +90°, step 5°) x Tilts (0° to 60°, step 2°)
     az_offsets = np.arange(-90, 95, 5)
     sweep_tilts = np.arange(0, 62, 2)
     az_grid_rad = np.radians(base_panel_az_deg + az_offsets)[:, None]
@@ -60,29 +53,24 @@ def run_optimization(location: dict, weather_data: dict, gcr: float) -> dict:
         dni, dhi = dni_arr[idx], dhi_arr[idx]
         t_amb, wind = temp_arr[idx], wind_arr[idx]
 
-        # 1. Unconstrained optical & electrical
         opt_w, elec_w = compute_array_yield(
             doy, ghi, dni, dhi, t_amb, wind, alpha, sun_az, tilt_rad, base_panel_az_rad, gcr=None
         )
         optical_monthly[m_idx] += opt_w / 1000.0
         elec_unconstrained_monthly[m_idx] += elec_w / 1000.0
 
-        # 2. GCR-constrained electrical
         _, shaded_elec_w = compute_array_yield(
             doy, ghi, dni, dhi, t_amb, wind, alpha, sun_az, tilt_rad, base_panel_az_rad, gcr=gcr
         )
         elec_shaded_monthly[m_idx] += shaded_elec_w / 1000.0
 
-        # 3. Dual-axis tracking electrical
         tracking_elec_kwh += compute_tracking_yield(doy, ghi, dni, dhi, t_amb, wind, alpha) / 1000.0
 
-        # 4. 2D Azimuth x Tilt sensitivity sweep (with GCR constraint)
         _, grid_elec_w = compute_array_yield(
             doy, ghi, dni, dhi, t_amb, wind, alpha, sun_az, tilt_grid_rad, az_grid_rad, gcr=gcr
         )
         sensitivity_grid_kwh += grid_elec_w / 1000.0
 
-    # Aggregate 1D curves
     ideal_stc_curve = np.sum(optical_monthly, axis=0) * STC_EFFICIENCY
     unconstrained_elec_curve = np.sum(elec_unconstrained_monthly, axis=0)
     shaded_elec_curve = np.sum(elec_shaded_monthly, axis=0)
@@ -94,11 +82,9 @@ def run_optimization(location: dict, weather_data: dict, gcr: float) -> dict:
     constrained_yield = float(np.max(shaded_elec_curve))
     flat_yield = float(shaded_elec_curve[0])
 
-    # Thermal derating loss at optimal constrained tilt
     ideal_at_opt = float(ideal_stc_curve[constrained_tilt])
     thermal_loss_pct = (1.0 - (unconstrained_elec_curve[constrained_tilt] / ideal_at_opt)) * 100.0
 
-    # 2-Season Schedule under GCR constraint
     apr_sep_curve = np.sum(elec_shaded_monthly[3:9], axis=0)
     oct_mar_curve = np.sum(elec_shaded_monthly[[9, 10, 11, 0, 1, 2]], axis=0)
 

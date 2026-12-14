@@ -5,13 +5,11 @@ from solar_physics import solar_position
 
 
 def plot_results(location: dict, results: dict, year: int):
-    """Renders Polar Sun-Path, Multi-Regime Electrical Yield Curves, and Azimuth-Tilt Heatmap."""
     lat = location["lat"]
     lon = location["lon"]
 
     fig = plt.figure(figsize=(16, 5.2))
 
-    # 1. Stereographic Polar Sun-Path Diagram
     ax1 = fig.add_subplot(131, projection="polar")
     ax1.set_theta_zero_location("N")
     ax1.set_theta_direction(-1)
@@ -38,7 +36,6 @@ def plot_results(location: dict, results: dict, year: int):
     ax1.set_title(f"Sun-Path: {location['label']}\n({lat:.2f}°, {lon:.2f}°)", fontsize=10, pad=14)
     ax1.legend(loc="lower left", bbox_to_anchor=(-0.18, -0.18), fontsize=7.5)
 
-    # 2. Electrical Yield vs. Tilt (Thermal + Inter-Row Shading Breakdown)
     ax2 = fig.add_subplot(132)
     tilts = results["tilts"]
     ax2.plot(tilts, results["ideal_stc_curve"], color="#9ca3af", linestyle="--", linewidth=1.5, label="Ideal 25°C STC (No Losses)")
@@ -52,7 +49,6 @@ def plot_results(location: dict, results: dict, year: int):
     ax2.grid(True, alpha=0.3)
     ax2.legend(fontsize=7.5)
 
-    # 3. 2D Roof Azimuth vs. Tilt Sensitivity Heatmap
     ax3 = fig.add_subplot(133)
     az_offsets = results["az_offsets"]
     sweep_tilts = results["sweep_tilts"]
@@ -62,7 +58,6 @@ def plot_results(location: dict, results: dict, year: int):
     cbar = fig.colorbar(im, ax=ax3, pad=0.02)
     cbar.set_label("Electrical Yield (kWh/m²)", fontsize=8)
 
-    # Overlay 97% of maximum yield contour
     max_grid_yield = np.max(grid)
     cs = ax3.contour(az_offsets, sweep_tilts, grid.T, levels=[0.97 * max_grid_yield], colors="black", linestyles="--", linewidths=1.2)
     ax3.clabel(cs, fmt="97%% Peak", fontsize=7.5)
