@@ -1,6 +1,13 @@
 import numpy as np
 
-from config import DEFAULT_ALBEDO, SOLAR_CONSTANT
+from config import (
+    DEFAULT_ALBEDO,
+    FAIMAN_U0,
+    FAIMAN_U1,
+    SOLAR_CONSTANT,
+    STC_EFFICIENCY,
+    TEMP_COEFF_GAMMA,
+)
 
 
 def solar_position(day_of_year: int, local_hour: float, lat_deg: float, lon_deg: float, utc_offset_hours: float):
@@ -45,33 +52,76 @@ def solar_position(day_of_year: int, local_hour: float, lat_deg: float, lon_deg:
     return alpha, azimuth
 
 
-def hay_davies_poa(day_of_year: int, ghi: float, dni: float, dhi: float, alpha: float, sun_az: float, tilt_rad_arr: np.ndarray, panel_az_rad: float):
-    """Hay-Davies anisotropic sky transposition model for Plane-of-Array irradiance."""
-    if alpha <= 0 or ghi <= 0:
-        return np.zeros_like(tilt_rad_arr), 0.0
-
+def compute_array_yield(
+    day_of_year: int,
+    ghi: float,
+    dni: float,
+    dhi: float,
+    temp_amb: float,
+    wind_ms: float,
+    alpha: float,
+    sun_az: float,
+    tilt_rad,
+    panel_az_rad,
+    gcr: float | None = None,
+):
+    """
+    Computes vectorized optical POA (W/m^2) and thermal-derated electrical power (W/m^2).
+    Supports broadcasting between tilt_rad and panel_az_rad arrays.
+    If gcr is provided, applies inter-row self-shading across 3 bypass-diode substrings.
+    """
     sin_alpha = np.sin(alpha)
+    cos_alpha = np.cos(alpha)
+    cos_az_diff = np.cos(sun_az - panel_az_rad)
+
     cos_theta = np.maximum(
         0.0,
-        sin_alpha * np.cos(tilt_rad_arr)
-        + np.cos(alpha) * np.sin(tilt_rad_arr) * np.cos(sun_az - panel_az_rad),
+        sin_alpha * np.cos(tilt_rad) + cos_alpha * np.sin(tilt_rad) * cos_az_diff,
     )
 
-    # Extraterrestrial irradiance & Anisotropy Index (Ai)
+    # Hay-Davies Anisotropy Index
     i_ext = SOLAR_CONSTANT * (1.0 + 0.033 * np.cos(2.0 * np.pi * day_of_year / 365.0))
     ai = np.clip(dni / i_ext, 0.0, 1.0)
-
-    # Beam transposition factor (clamped near horizon to prevent division instability)
     rb = cos_theta / sin_alpha if alpha > np.radians(5.0) else 0.0
 
     i_beam = dni * cos_theta
-    i_diffuse = dhi * (ai * rb + (1.0 - ai) * (1.0 + np.cos(tilt_rad_arr)) / 2.0)
-    i_reflected = ghi * DEFAULT_ALBEDO * (1.0 - np.cos(tilt_rad_arr)) / 2.0
 
-    poa_arr = i_beam + i_diffuse + i_reflected
-    tracking_poa = (
+    # Inter-row self-shading penalty when Ground Coverage Ratio (GCR) is active
+    if gcr is not None and gcr > 0.0:
+        tan_alpha = max(np.tan(alpha), 1e-4)
+        row_pitch = 1.0 / gcr
+        x_tip = np.cos(tilt_rad) + (np.sin(tilt_rad) * np.maximum(0.0, cos_az_diff)) / tan_alpha
+        f_shade = np.clip(1.0 - (row_pitch / np.maximum(x_tip, 1e-6)), 0.0, 1.0)
+        # 3 landscape bypass-diode substrings: shadow on bottom third drops 1/3 beam output
+        diode_loss = np.ceil(f_shade * 3.0) / 3.0
+        i_beam = i_beam * (1.0 - diode_loss)
+
+    i_diffuse = dhi * (ai * rb + (1.0 - ai) * (1.0 + np.cos(tilt_rad)) / 2.0)
+    i_reflected = ghi * DEFAULT_ALBEDO * (1.0 - np.cos(tilt_rad)) / 2.0
+
+    poa_w = i_beam + i_diffuse + i_reflected
+
+    # Faiman cell temperature model & thermal derating
+    u_loss = FAIMAN_U0 + FAIMAN_U1 * max(0.0, wind_ms)
+    t_cell = temp_amb + (poa_w / u_loss)
+    eta_thermal = np.clip(1.0 + TEMP_COEFF_GAMMA * (t_cell - 25.0), 0.50, 1.15)
+    elec_w = poa_w * STC_EFFICIENCY * eta_thermal
+
+    return poa_w, elec_w
+
+
+def compute_tracking_yield(day_of_year: int, ghi: float, dni: float, dhi: float, temp_amb: float, wind_ms: float, alpha: float):
+    """Computes theoretical dual-axis sun-tracking electrical power (W/m^2)."""
+    sin_alpha = np.sin(alpha)
+    i_ext = SOLAR_CONSTANT * (1.0 + 0.033 * np.cos(2.0 * np.pi * day_of_year / 365.0))
+    ai = np.clip(dni / i_ext, 0.0, 1.0)
+
+    poa_w = (
         dni
         + dhi * (ai + (1.0 - ai) * (1.0 + sin_alpha) / 2.0)
         + ghi * DEFAULT_ALBEDO * (1.0 - sin_alpha) / 2.0
     )
-    return poa_arr, tracking_poa
+    u_loss = FAIMAN_U0 + FAIMAN_U1 * max(0.0, wind_ms)
+    t_cell = temp_amb + (poa_w / u_loss)
+    eta_thermal = np.clip(1.0 + TEMP_COEFF_GAMMA * (t_cell - 25.0), 0.50, 1.15)
+    return poa_w * STC_EFFICIENCY * eta_thermal

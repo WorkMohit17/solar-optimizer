@@ -34,10 +34,10 @@ def geocode_location(place_name: str) -> dict:
     }
 
 
-def fetch_irradiance(lat: float, lon: float, year: int, timezone: str) -> dict:
-    """Fetches hourly GHI, DNI, and DHI with local JSON caching."""
+def fetch_irradiance_and_weather(lat: float, lon: float, year: int, timezone: str) -> dict:
+    """Fetches hourly GHI, DNI, DHI, ambient temperature, and wind speed (m/s) with caching."""
     _ensure_cache()
-    cache_file = os.path.join(CACHE_DIR, f"weather_{lat:.2f}_{lon:.2f}_{year}.json")
+    cache_file = os.path.join(CACHE_DIR, f"weather_v2_{lat:.2f}_{lon:.2f}_{year}.json")
 
     if os.path.exists(cache_file):
         with open(cache_file, "r", encoding="utf-8") as f:
@@ -49,7 +49,8 @@ def fetch_irradiance(lat: float, lon: float, year: int, timezone: str) -> dict:
         "longitude": lon,
         "start_date": f"{year}-01-01",
         "end_date": f"{year}-12-31",
-        "hourly": "shortwave_radiation,direct_normal_irradiance,diffuse_radiation",
+        "hourly": "shortwave_radiation,direct_normal_irradiance,diffuse_radiation,temperature_2m,wind_speed_10m",
+        "wind_speed_unit": "ms",
         "timezone": timezone,
     }
     resp = requests.get(url, params=params, timeout=30)
