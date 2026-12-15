@@ -8,9 +8,9 @@ def plot_results(location: dict, results: dict, year: int):
     lat = location["lat"]
     lon = location["lon"]
 
-    fig = plt.figure(figsize=(16, 5.2))
+    fig = plt.figure(figsize=(11, 5.2))
 
-    ax1 = fig.add_subplot(131, projection="polar")
+    ax1 = fig.add_subplot(121, projection="polar")
     ax1.set_theta_zero_location("N")
     ax1.set_theta_direction(-1)
     ax1.set_ylim(0, 90)
@@ -36,7 +36,7 @@ def plot_results(location: dict, results: dict, year: int):
     ax1.set_title(f"Sun-Path: {location['label']}\n({lat:.2f}°, {lon:.2f}°)", fontsize=10, pad=14)
     ax1.legend(loc="lower left", bbox_to_anchor=(-0.18, -0.18), fontsize=7.5)
 
-    ax2 = fig.add_subplot(132)
+    ax2 = fig.add_subplot(122)
     tilts = results["tilts"]
     ax2.plot(tilts, results["ideal_stc_curve"], color="#9ca3af", linestyle="--", linewidth=1.5, label="Ideal 25°C STC (No Losses)")
     ax2.plot(tilts, results["unconstrained_elec_curve"], color="#d97706", linewidth=2, label=f"Thermal-Derated (Opt: {results['unconstrained_tilt']}°)")
@@ -48,23 +48,6 @@ def plot_results(location: dict, results: dict, year: int):
     ax2.set_ylabel("Annual Electrical Yield (kWh/m²)")
     ax2.grid(True, alpha=0.3)
     ax2.legend(fontsize=7.5)
-
-    ax3 = fig.add_subplot(133)
-    az_offsets = results["az_offsets"]
-    sweep_tilts = results["sweep_tilts"]
-    grid = results["sensitivity_grid_kwh"]
-
-    im = ax3.contourf(az_offsets, sweep_tilts, grid.T, levels=18, cmap="YlOrRd")
-    cbar = fig.colorbar(im, ax=ax3, pad=0.02)
-    cbar.set_label("Electrical Yield (kWh/m²)", fontsize=8)
-
-    max_grid_yield = np.max(grid)
-    cs = ax3.contour(az_offsets, sweep_tilts, grid.T, levels=[0.97 * max_grid_yield], colors="black", linestyles="--", linewidths=1.2)
-    ax3.clabel(cs, fmt="97%% Peak", fontsize=7.5)
-
-    ax3.set_title("Roof Azimuth vs. Tilt Sensitivity", fontsize=10)
-    ax3.set_xlabel("Azimuth Offset from Equator (0° = Optimal)")
-    ax3.set_ylabel("Panel Tilt Angle (Degrees)")
 
     plt.tight_layout()
     plt.show()
